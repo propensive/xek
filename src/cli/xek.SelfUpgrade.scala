@@ -72,7 +72,7 @@ import systems.javaBaseSystem
 import textSanitizers.skipSanitizer
 
 // Self-upgrade, done as Pyrocosm's tools do it (`pyrocosm.Tool` and `pyrocosm.Release`), for a
-// tool that does not depend on Pyrocosm. This file follows the one lira, tel and orthant share,
+// tool that does not depend on Pyrocosm. This file follows the one lira, tel and Jiku share,
 // and is meant to give way to Ethereal's own, beside `Upgrade`, once a Soundness release
 // carries it.
 //
