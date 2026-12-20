@@ -172,12 +172,11 @@ gates on a verified signed tag and on CI already being green on that commit; cro
 five stubs and builds the `xek` command around them, as a polyglot `xek` and a native
 `xek-<platform>` for each platform (`etc/ci/client-assemble.sh`); uploads them to the
 `1.0.0` release, with `1.0.0.SHA256SUMS`, and checks every digest; and, if anything fails,
-deletes the release and the tag. Once the release is public it opens two draft pull requests: one
+deletes the release and the tag. Once the release is public it opens a draft pull request
 here recording the hashes in `etc/client/1.0.0.tsv` and `etc/client/1.0.0.SHA256SUMS` and
 rewriting `res/core/xek/client.{tsv,version,url}`, the resources the builder reads
-(`etc/ci/client-record.sh`); and one in Soundness moving its `etc/xek.tsv` to the release
-(`etc/downstream`). Adopting a release is therefore a data change, not a code change, and an
-application picks up a client fix without anything being rebuilt.
+(`etc/ci/client-record.sh`). Adopting a release is therefore a data change, not a code change,
+and an application picks up a client fix without anything being rebuilt.
 
 The `xek` command is itself an XEK executable, run by a daemon built from the Soundness release
 pinned in `etc/refs`. When the protocol base has moved since that daemon was written, the

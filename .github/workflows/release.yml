@@ -5,9 +5,8 @@ name: Release
 # at the commit pinned in etc/github-ref, configured by etc/release. It gates on a verified signed
 # tag, on CI already green on the tagged commit and on no release of that version existing;
 # assembles the assets with etc/ci/client-assemble.sh; uploads them to a draft, checks every
-# digest and publishes; then records the hashes in a pull request here (etc/ci/client-record.sh)
-# and proposes the release to the repositories in etc/downstream. If anything fails before it is
-# published, the release and the tag are deleted, and the retry is
+# digest and publishes; then records the hashes in a pull request here (etc/ci/client-record.sh).
+# If anything fails before it is published, the release and the tag are deleted, and the retry is
 # `git tag -d X.Y.Z && git tag -s X.Y.Z && git push --tags`.
 #
 # What differs from the other repositories is only what is built, and so where: the client stubs
@@ -67,8 +66,8 @@ jobs:
           rustup toolchain install
           rustc --version
 
-      # PROPAGATE_TOKEN (optional) writes to other repositories — see propensive/.github's README;
-      # the job's own token reaches only this one.
+      # PROPAGATE_TOKEN (optional) opens the record pull request, so that CI runs on it — see
+      # etc/ci/client-record.sh; without it, the job's own token does.
       - name: Publish the release
         if: github.event_name == 'push'
         env:
