@@ -34,6 +34,7 @@ import anthology.*
 import anticipation.*
 import denominative.nil
 import contingency.*
+import distillate.*
 import fulminate.*
 import galilei.*
 import gossamer.*
@@ -42,6 +43,8 @@ import prepositional.*
 import rudiments.*
 import serpentine.*
 import vacuous.*
+import murmuration.to
+import anthology.Toolchain.Edge
 
 import errorDiagnostics.emptyDiagnostics
 import rudiments.sortingAlgorithms.timsort
@@ -116,12 +119,14 @@ object executableEdges:
       ( settings:    ExecutableConfiguration,
         input:       Deliverable,
         entryPoints: List[EntryPoint],
-        out:         Path on Linux )
+        out:         Path on Local )
       ( using Monitor, System, WorkingDirectory )
-      ( using Tactic[Link.Error], LinkEvent is Loggable )
+      ( using Tactic[Link.Error], Link.Event is Loggable )
     :   Deliverable =
 
-      val jar = input.product(Executable(delivery))
+      // The packager's paths are those of a Unix host; an Anthology tool's are of whichever
+      // host it runs on, so each crosses by its text.
+      val jar: Path on Linux = unsafely(input.product(Executable(delivery)).encode.as[Path on Linux])
 
       val client = settings.client.or:
         abort(Link.Error(Link.Error.Reason.MissingSetting(t"client")))
@@ -142,7 +147,7 @@ object executableEdges:
             targets      = targets,
             delivery     = delivery,
             dependencies = Packaging.Dependencies.FatJar(jar),
-            output       = unsafely(out / settings.name),
+            output       = unsafely(t"${out.encode}/${settings.name}".as[Path on Linux]),
             clientSource = client,
             java         = settings.java,
             signing      = settings.signing,
@@ -153,4 +158,4 @@ object executableEdges:
         case error: Packager.Error => Link.Error(Link.Error.Reason.Packaging(t"[${error.code}] ${error.message.text}"))
 
       . protect:
-          Deliverable.Product(Packager.pack(packaging))
+          Deliverable.Product(unsafely(Packager.pack(packaging).encode.as[Path on Local]))

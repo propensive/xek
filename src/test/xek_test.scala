@@ -55,6 +55,7 @@ import spectacular.*
 import symbolism.*
 import turbulence.*
 import vacuous.*
+import murmuration.to
 
 import systems.javaBaseSystem
 // Reported as unused, but it is the environment — and so the `PATH` — the `sh"…"` commands below
@@ -81,7 +82,7 @@ object Tests extends Suite(m"XEK tests"):
       val root: Path on Linux = scratch.stem
 
       def tempDir(): Path on Linux =
-        val dir: Path on Linux = root/Uuid().show
+        val dir: Path on Linux = root/Uuid()(using capricious.Random.global).show
         dir.create[Directory]()
         dir
 

@@ -17,7 +17,7 @@ object settings:
   // below like the libraries and resolved from its GitHub release by crux, which also forces every
   // `org.scala-lang` artifact to it, since the pinned libraries name the release each was built
   // with. The fork stays TASTy-compatible across its patch releases, which is what that assumes.
-  val scalaVersion = "3.10.0-pro-1.1.4"
+  val scalaVersion = "3.11.0-993525155de81015-pro-1.8.1"
 
   // The Soundness release XEK's Scala modules are compiled against is pinned in etc/refs and
   // read by `deps`, below. Soundness publishes one GitHub release per version whose assets are
@@ -36,11 +36,13 @@ object settings:
     // The fork's opt-in behaviours, enabled by name, exactly as the Soundness build enables
     // them: XEK's sources were written for that dialect and read TASTy produced by it.
     "-Zalias-captures",
+    "-Zdistinct-unions",
     "-Zdiagnostic-givens",
     "-Zgiven-prefixes",
     "-Zinline-source-maps",
     "-Zopaque-mutability",
     "-Zpure-iarrays",
+    "-Zfrozen-pure",
     "-Zretains-bounds",
     "-Zretains-skolems",
     "-Zspreadable-varargs",
@@ -52,6 +54,10 @@ object settings:
     "-preview",
     "-deprecation",
     "-Wunused:imports",
+    // `-Zdistinct-unions` reports `Nil` beside a list written as a literal: two forms of
+    // proscenium's one opaque `List`, which inference did not merge, and nothing needs to tell
+    // apart.
+    "-Wconf:msg=(?s)List.* and List.* cannot be told apart.*type List is opaque:s",
     "-Wimplausible-patterns",
     "-Xmax-inlines", "32",
     "-Yno-flexible-types",

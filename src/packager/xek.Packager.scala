@@ -43,7 +43,7 @@ import serpentine.*
 import vacuous.*
 
 import denominative.size
-import denominative.dysasymptotics.linearSize
+import proscenium.dysasymptotics.{linearAccess, linearEdit, linearScan, linearSize}
 import errorDiagnostics.emptyDiagnostics
 
 // Turns a `Packaging` into a distributable through `core` — the same code the `xek` command runs,

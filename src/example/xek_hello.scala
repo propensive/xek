@@ -83,57 +83,57 @@ def hello(): Unit = cli:
         Exit.Ok
 
     // Each argument on its own line, exactly as received.
-    case Argument("args") :: rest =>
+    case Argument(t"args") :: rest =>
       execute(Out.print(rest.map(_()).join(t"\n")) yet Exit.Ok)
 
     // Standard input, copied to standard output once it has ended.
     // Copies stdin to stdout as bytes, not as text, so that any input round-trips exactly.
-    case Argument("cat") :: Nil =>
+    case Argument(t"cat") :: Nil =>
       execute:
         val stdio: Stdio = summon[Stdio]
         stdio.out.write(stdio.in.readAllBytes().nn)
         stdio.out.flush()
         Exit.Ok
 
-    case Argument("exit") :: Argument(As[Int](status)) :: Nil =>
+    case Argument(t"exit") :: Argument(As[Int](status)) :: Nil =>
       execute(Exit.Fail(status))
 
-    case Argument("stderr") :: text :: Nil =>
+    case Argument(t"stderr") :: text :: Nil =>
       execute(Err.println(text()) yet Exit.Ok)
 
     // Sleeps, but accepts a TERM signal and ends early on it: the case in which the
     // launcher, rather than the daemon, decides how the invocation's death is reported.
-    case Argument("sleep") :: Argument(As[Int](seconds)) :: Nil =>
+    case Argument(t"sleep") :: Argument(As[Int](seconds)) :: Nil =>
       execute:
         val done: juc.CountDownLatch = juc.CountDownLatch(1)
 
         trap:
           case Signal(Interrupt.Term, _, _, _) =>
             done.countDown()
-            SignalResponse.Accept
+            Signal.Response.Accept
 
         done.await(seconds.toLong, juc.TimeUnit.SECONDS)
         Exit.Ok
 
     // Prints the name of the first signal forwarded to it, or `(timeout)` after two seconds.
-    case Argument("signal") :: Nil =>
+    case Argument(t"signal") :: Nil =>
       execute:
         val received: juc.LinkedBlockingQueue[Text] = juc.LinkedBlockingQueue()
 
         trap:
           case Signal(signal: UnixSignal, _, _, _) =>
             received.offer(signal.shortName)
-            SignalResponse.Accept
+            Signal.Response.Accept
 
           case Signal(signal: WindowsSignal, _, _, _) =>
             received.offer(signal.shortName)
-            SignalResponse.Accept
+            Signal.Response.Accept
 
         val raw: Text | Null = received.poll(2L, juc.TimeUnit.SECONDS)
         Out.print(if raw == null then t"(timeout)" else raw)
         Exit.Ok
 
-    case Argument("env") :: Argument(variable) :: Nil =>
+    case Argument(t"env") :: Argument(variable) :: Nil =>
       execute:
         Out.print(safely(Environment[Text](variable)).or(t""))
         Exit.Ok
@@ -141,7 +141,7 @@ def hello(): Unit = cli:
     // The file named by the argument, copied to standard output: for `etc/ci/e2e.sh` to read
     // a path that names one of the *client's* descriptors (`/dev/stdin`, `<(…)`), which only
     // the launcher protocol can make reachable from the daemon's process.
-    case Argument("read") :: Argument(path) :: Nil =>
+    case Argument(t"read") :: Argument(path) :: Nil =>
       execute:
         safely(path.as[Path on Linux].read[Text]) match
           case text: Text => Out.print(text) yet Exit.Ok
