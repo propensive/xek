@@ -6,7 +6,7 @@
 
 MILL = ./mill
 
-.PHONY: check check-scratch build test cargo-test client-build client-fetch client-release xek publishLocal sync-deps tools e2e clean
+.PHONY: check check-scratch build test cargo-test client-build client-fetch client-release xek publishLocal sync-deps tools e2e stage snapshot snapshot-prune clean
 
 # Everything published from this repository. `example` is deliberately excluded: it is the
 # end-to-end fixture, and the only module that depends on a daemon implementation.
@@ -93,6 +93,21 @@ publishLocal:
 # each other legibly.
 e2e: xek
 	./etc/ci/e2e.sh
+
+# Stage the library jars (each with its POM and ivy.xml embedded) without publishing them.
+stage:
+	$(MILL) release.stage
+
+# Publish HEAD's library jars as a snapshot, a `snapshot-<hex>` pre-release named by the
+# filtered tree of the commit, at version `<next version>-<hex>`, for a dependent repository to
+# pin in its etc/refs before the next release. `LOCAL=1` stages and installs without publishing.
+# The last line printed is the pin. See snapshot.sh in propensive/.github.
+snapshot:
+	./etc/shared snapshot.sh xek "$$($(MILL) show xek.core.publishVersion | tr -d '"')"
+
+# Delete snapshot pre-releases older than DAYS (default 60) days.
+snapshot-prune:
+	./etc/shared snapshot-prune.sh xek $(DAYS)
 
 clean:
 	$(MILL) clean

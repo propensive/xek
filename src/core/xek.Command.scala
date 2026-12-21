@@ -35,13 +35,14 @@ import denominative.*
 import fulminate.*
 import galilei.*
 import gossamer.*
+import murmuration.to
 import prepositional.*
 import rudiments.*
 import serpentine.*
 import symbolism.*
 import vacuous.*
 
-import denominative.dysasymptotics.linearSize
+import proscenium.dysasymptotics.{linearAccess, linearEdit, linearScan, linearSize}
 
 // The `xek` command line, as a pure function from its words to a subcommand and its options. It
 // lives here, not beside the daemon, so that it can be tested without one; `xek.cli` declares the
@@ -60,6 +61,7 @@ object Command:
       operand:     Optional[Text],
       description: Text,
       aliases:     List[Text] = Nil )
+  derives Discernible
 
   val Platform =
     Spec(t"platform", 'p', t"platform", t"build for this platform; repeatable, or comma-separated", List(t"platforms"))

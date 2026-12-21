@@ -34,6 +34,7 @@ import java.nio.file as jnf
 import ambience.*
 import anticipation.*
 import contingency.*
+import distillate.*
 import fulminate.*
 import galilei.*
 import gossamer.*
@@ -43,7 +44,7 @@ import serpentine.*
 import vacuous.*
 
 import denominative.size
-import denominative.dysasymptotics.linearSize
+import proscenium.dysasymptotics.{linearAccess, linearEdit, linearScan, linearSize}
 import errorDiagnostics.emptyDiagnostics
 
 // Turns a `Packaging` into a distributable through `core` — the same code the `xek` command runs,
@@ -94,13 +95,16 @@ object Packager:
     val home: Text = java.lang.System.getProperty("user.home").nn.tt
     val cache: Path on Local = Stubs.cache(name => Optional(java.lang.System.getenv(name.s)).let(_.tt), home)
 
-    mitigate:
-      case error: Assembler.Error => Packager.Error(0, error.detail, error.code.skip(1))
-    . protect:
-        val plan: Build.Plan = Build.plan(options, Unset, Files.parent(local(config.output)))
-        Build.execute(plan, cache)(_ => ())
+    val written: List[Path on Local] =
+      mitigate:
+        case error: Assembler.Error => Packager.Error(0, error.detail, error.code.skip(1))
+      . protect:
+          val plan: Build.Plan = Build.plan(options, Unset, Files.parent(local(config.output)))
+          Build.execute(plan, cache)(_ => ())
 
-    config.output
+    // The file which was written, which is not the one asked for where the platform has a
+    // suffix of its own: an executable for Windows ends `.exe`.
+    written.seek { _ => true }.let { file => safely(Files.javaPath(file).toString.tt.as[Path on Linux]) }.or(config.output)
 
   private def target(label: Text): Target raises Packager.Error =
     Target.parse(label).lest(Packager.Error(3, m"$label is not a known platform"))

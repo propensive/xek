@@ -191,7 +191,7 @@ private def install(force: Boolean)
     t"xek builds native executables, for every platform, from a JVM application's JAR, and " +
       t"signs their releases for self-upgrade."
 
-  given manual: Manual = Manual(prose = prose, version = safely(Driver.version.as[Semver]))
+  given manual: Manpages.Manual = Manpages.Manual(prose = prose, version = safely(Driver.version.as[Semver]))
 
   recover:
     case error: exoskeleton.Install.Error =>

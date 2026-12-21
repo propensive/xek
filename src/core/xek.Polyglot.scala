@@ -47,7 +47,7 @@ import turbulence.*
 
 
 import charsets.utf8Charset
-import denominative.dysasymptotics.linearSize
+import proscenium.dysasymptotics.{linearAccess, linearEdit, linearScan, linearSize}
 import classloaders.threadContextClassloader
 import textSanitizers.skipSanitizer
 

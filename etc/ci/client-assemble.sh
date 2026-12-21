@@ -169,6 +169,12 @@ fi
 ./mill xek.cli.bootstrap installer --url "$BASE_URL" --release "$RELEASE_VERSION" --out "$WORK" \
   "$WORK"/xek-*
 
+# The library jars, for a build tool which makes executables in process: staged while the
+# resources still name this release's stubs, so that the `standard` client source of the
+# released `xek-core` is this release.
+./mill release.stage
+cp out/release/stage.dest/* "$RELEASE_ASSETS"/
+
 cp "$WORK/client"/client-* "$WORK"/xek "$WORK"/xek.cmd "$WORK"/xek-* "$WORK/install.sh" \
   "$WORK/install.ps1" "$RELEASE_ASSETS"/
 
