@@ -28,9 +28,9 @@ object settings:
   // depends on XEK, and nothing here depends on `ethereal`, the daemon: the two halves of an XEK
   // executable meet at `spec/`, not at a coordinate.
 
-  // The version XEK's own jars are published under, kept equal to the release's (`X.Y.Z` from
-  // 1.0.0). Snapshots override it through `publishVersion` (in `Component`), never here.
-  val xekVersion = "1.0.0"
+  // The version XEK's own jars are published under: that of the next release (`X.Y.Z` from
+  // 1.0.0), which is the base of a snapshot's version. Snapshots override it through `publishVersion` (in `Component`), never here.
+  val xekVersion = "1.11.0"
 
   val scalaOptions = Seq(
     // The fork's opt-in behaviours, enabled by name, exactly as the Soundness build enables
@@ -337,3 +337,59 @@ object xek extends Module:
     cli.compile()
     toolchain.compile()
     test.compile()
+
+// The library jars: `core`, `packager` and `toolchain`, each with its POM and ivy.xml embedded
+// under `META-INF/maven/<group>/<artifactId>/` and named `<artifactId>-<version>.jar`, as the
+// Soundness build stages its own. They are what a build tool needs to make an executable in
+// process, through `executableEdges`, rather than by running the `xek` command: Fury does. The
+// command is not among them; it is released as an executable. `make snapshot` publishes what
+// `stage` produces as a pre-release, and a release's assemble command adds it to the assets.
+object release extends Module:
+  def modules: Seq[PublishModule] = Seq(xek.core, xek.packager, xek.toolchain)
+
+  private def withDescriptors(source: os.Path, target: os.Path, entries: Seq[(String, os.Path)])
+  :   Unit =
+    val input = new java.util.zip.ZipFile(source.toIO)
+    val output = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(target.toIO))
+    try
+      val existing = input.entries()
+      while existing.hasMoreElements do
+        val entry = existing.nextElement()
+        output.putNextEntry(new java.util.zip.ZipEntry(entry.getName))
+        if !entry.isDirectory then input.getInputStream(entry).transferTo(output)
+        output.closeEntry()
+
+      for (name, file) <- entries do
+        output.putNextEntry(new java.util.zip.ZipEntry(name))
+        output.write(os.read.bytes(file))
+        output.closeEntry()
+    finally
+      output.close()
+      input.close()
+
+  // The ivy.xml published beside each jar as `<artifactId>-<version>.ivy.xml`: the metadata
+  // Coursier reads when crux (propensive/crux) uses the release as an Ivy-pattern repository,
+  // without the sources and javadoc publications. Mill declares those in the `compile`
+  // configuration too, and the crux artifact pattern names the main jar for any publication
+  // without a classifier, so left in place they would resolve to the jar itself.
+  private def stripDescriptor(ivy: String): String =
+    val artifact = """<artifact\b[^>]*?(?:/>|>\s*</artifact>)""".r
+    val filtered = artifact.replaceAllIn(ivy, found =>
+      if found.matched.contains("classifier=") || found.matched.matches("""(?s).*\btype="(src|doc)".*""")
+      then "" else java.util.regex.Matcher.quoteReplacement(found.matched))
+    filtered.linesIterator.filter(_.trim.nonEmpty).mkString("", "\n", "\n")
+
+  def stage: T[Seq[PathRef]] = Task:
+    val jars: Seq[(PathRef, String, String, String, PathRef, PathRef)] =
+      Task.traverse(modules)(module =>
+        Task.Anon((module.jar(), module.pomSettings().organization, module.artifactId(),
+                   module.publishVersion(), module.pom(), module.ivy())))()
+
+    jars.flatMap: (jar, group, artifactId, version, pom, ivy) =>
+      val target = Task.dest / s"$artifactId-$version.jar"
+      val prefix = s"META-INF/maven/$group/$artifactId"
+      val descriptors = Seq(s"$prefix/pom.xml" -> pom.path, s"$prefix/ivy.xml" -> ivy.path)
+      withDescriptors(jar.path, target, descriptors)
+      val metadata = Task.dest / s"$artifactId-$version.ivy.xml"
+      os.write.over(metadata, stripDescriptor(os.read(ivy.path)))
+      Seq(PathRef(target), PathRef(metadata))

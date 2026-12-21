@@ -1,11 +1,11 @@
 # What this repository's release needs that another's does not. See propensive/.github, which
 # holds the script; a release is cut by `git tag -s X.Y.Z && git push --tags`.
 #
-# xek releases no jars: a release is the five native client stubs, the `xek` command (as a
-# polyglot `xek`, also as `xek.cmd`, and as a native `xek-<platform>` for each platform) and their
-# checksums, assembled by etc/ci/client-assemble.sh rather than by Mill's `release.stage`. The
-# shared script gates, uploads, verifies every digest, writes the notes and rolls back exactly as
-# it does for the jars of the other repositories.
+# A release is the five native client stubs, the `xek` command (as a polyglot `xek`, also as
+# `xek.cmd`, and as a native `xek-<platform>` for each platform), the library jars a build tool
+# links against to make executables in process (`release.stage`), and their checksums, all
+# assembled by etc/ci/client-assemble.sh. The shared script gates, uploads, verifies every
+# digest, writes the notes and rolls back exactly as it does for the other repositories.
 #
 # `xek upgrade` is served by the same release: when etc/keys holds release.pub and recovery.pub,
 # the shared script makes the signing gates and passes the keys, and the seed, to the assemble
