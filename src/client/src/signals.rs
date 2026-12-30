@@ -23,6 +23,35 @@ pub fn child_running(running: bool) { CHILD_RUNNING.store(running, Ordering::Seq
 
 const DEFAULT_TIMEOUT_MS: u32 = 250;
 
+// ── Before the session ────────────────────────────────────────────────────────
+//
+// Until `install`, there is no invocation to forward a signal to: the daemon may not even be
+// running. A signal which arrives then is neither acted upon nor lost. `hold` installs a
+// handler which only records it, in `HELD`, and `install` delivers what was recorded as soon
+// as the forwarding handlers exist, by the same route as any other signal. So an interrupt
+// sent during a cold start reaches the application's own trap, and not the launcher's default
+// action (`spec/launcher.md`, *Signals*).
+//
+// A terminating signal sent a second time before the first could be delivered ends the
+// launcher there and then, with the terminal restored: a daemon which never starts, never
+// takes the connection or never reads `init` must not be able to hold the terminal.
+
+// A bit for each signal held, numbered by its place in the platform's list of them.
+static HELD: AtomicU32 = AtomicU32::new(0);
+
+// Records the signal numbered `index`. True if the launcher should die of it instead: it is
+// one that `escalates`, and was already being held.
+fn keep(held: &AtomicU32, index: usize, escalates: bool) -> bool {
+    let bit = 1u32 << index;
+    held.fetch_or(bit, Ordering::SeqCst) & bit != 0 && escalates
+}
+
+// The indices of the signals held, in the order they are to be delivered, leaving none held.
+fn release(held: &AtomicU32) -> impl Iterator<Item = usize> {
+    let bits = held.swap(0, Ordering::SeqCst);
+    (0..u32::BITS as usize).filter(move |index| bits & (1 << index) != 0)
+}
+
 // Sends the signal over the session and waits for the daemon's answer. On Unix this runs on
 // the courier thread, never in a handler; see below.
 fn forward(name: &str, detail: SignalDetail) -> SignalAck {
@@ -205,18 +234,32 @@ pub(crate) fn install_handler(signal: libc::c_int, handler: extern "C" fn(libc::
     }
 }
 
-// From the moment the terminal is reconfigured until `install` replaces these handlers with
-// the forwarding ones, a terminating signal — Ctrl-C included, the terminal's raw mode being
-// guarded — ends the launcher as it would have, but with the terminal restored.
+// The signals held before the session, in the order they are then delivered. The first
+// `ESCALATING` of them terminate, and end the launcher when repeated; USR1 and USR2 are only
+// ever held, however often they are sent, and delivered once.
 #[cfg(unix)]
-pub fn install_guard() {
-    for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
-        install_handler(signal, guard);
-    }
+const HOLDABLE: [libc::c_int; 6] = [
+    libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGTERM, libc::SIGUSR1, libc::SIGUSR2,
+];
+#[cfg(unix)]
+const ESCALATING: usize = 4;
+
+// Holds the signals above from now until `install`. Raw mode, once the terminal is
+// reconfigured, is guarded, so Ctrl-C is among them.
+#[cfg(unix)]
+pub fn hold() {
+    for signal in HOLDABLE { install_handler(signal, hold_handler); }
 }
 
+// Only async-signal-safe calls: an atomic, and on the way out raw writes and the default action.
 #[cfg(unix)]
-extern "C" fn guard(signal: libc::c_int) { raise_default(signal); }
+extern "C" fn hold_handler(signal: libc::c_int) {
+    let Some(index) = HOLDABLE.iter().position(|holdable| *holdable == signal) else { return };
+    if keep(&HELD, index, index < ESCALATING) {
+        crate::xek::restore_cursor();
+        raise_default(signal);
+    }
+}
 
 #[cfg(unix)]
 fn pipe() -> Option<(libc::c_int, libc::c_int)> {
@@ -241,6 +284,11 @@ pub fn install(signaler: Arc<Signaler>, termination: Arc<AtomicI32>, saved_tty: 
     std::thread::spawn(move || courier(request_read, answer_write));
 
     for signal in FORWARDED { install_handler(signal, handler); }
+
+    // What was held while there was no session goes to the invocation now. Raised, not
+    // forwarded from here, so that each takes exactly the path it would have taken had it
+    // arrived a moment later, its fallback included.
+    for index in release(&HELD) { unsafe { libc::raise(HOLDABLE[index]); } }
 }
 
 #[cfg(unix)]
@@ -318,17 +366,30 @@ fn fallback(name: &str) {
     }
 }
 
-// As on Unix: until `install`, a control event ends the launcher as it would have, but with
-// the console's mode restored first. Returning 0 passes the event on to the default handler,
-// which exits; `install`'s handler is registered later, so is asked first, and answers.
+// As on Unix: until `install`, Ctrl-C and Ctrl-Break are held for the invocation, and end the
+// launcher only when repeated. The events which say the session is ending are not held, since
+// the system allows about five seconds for them however they are answered. Returning 0 passes
+// the event on to the default handler, which exits; `install`'s handler is registered later,
+// so is asked first, and answers.
 #[cfg(windows)]
-pub fn install_guard() {
+const HOLDABLE: [&str; 2] = ["CTRL_C", "CTRL_BREAK"];
+
+#[cfg(windows)]
+pub fn hold() {
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-    unsafe { SetConsoleCtrlHandler(Some(guard), 1); }
+    unsafe { SetConsoleCtrlHandler(Some(hold_handler), 1); }
 }
 
 #[cfg(windows)]
-unsafe extern "system" fn guard(_ctrl_type: u32) -> windows_sys::Win32::Foundation::BOOL {
+unsafe extern "system" fn hold_handler(ctrl_type: u32) -> windows_sys::Win32::Foundation::BOOL {
+    use windows_sys::Win32::System::Console::{CTRL_C_EVENT, CTRL_BREAK_EVENT};
+    let index = match ctrl_type {
+        CTRL_C_EVENT     => Some(0),
+        CTRL_BREAK_EVENT => Some(1),
+        _                => None,
+    };
+    if index.is_some_and(|index| !keep(&HELD, index, true)) { return 1; }
+    crate::xek::clear();
     crate::tty::restore_owned();
     0
 }
@@ -340,6 +401,13 @@ pub fn install(signaler: Arc<Signaler>, termination: Arc<AtomicI32>, saved_tty: 
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
     install_state(signaler, termination, saved_tty, raw_mode_owned);
     unsafe { SetConsoleCtrlHandler(Some(console_handler), 1); }
+
+    // What was held while there was no session goes to the invocation now, as it would have
+    // from the handler.
+    for index in release(&HELD) {
+        let name = HOLDABLE[index];
+        if forward(name, SignalDetail::default()) != SignalAck::Accept { fallback(name); }
+    }
 }
 
 #[cfg(windows)]
@@ -396,4 +464,42 @@ pub fn watch_for_resize() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_signal_is_held_once_and_a_repeat_of_one_which_escalates_is_fatal() {
+        let held = AtomicU32::new(0);
+        assert!(!keep(&held, 0, true));
+        assert!(!keep(&held, 3, true));
+        assert!(keep(&held, 0, true));
+        assert!(keep(&held, 3, true));
+    }
+
+    #[test]
+    fn a_signal_which_does_not_escalate_is_only_ever_held() {
+        let held = AtomicU32::new(0);
+        assert!(!keep(&held, 4, false));
+        assert!(!keep(&held, 4, false));
+        assert_eq!(release(&held).collect::<Vec<_>>(), [4]);
+    }
+
+    #[test]
+    fn what_was_held_is_released_once_in_order() {
+        let held = AtomicU32::new(0);
+        keep(&held, 5, false);
+        keep(&held, 3, true);
+        keep(&held, 0, true);
+        assert_eq!(release(&held).collect::<Vec<_>>(), [0, 3, 5]);
+        assert_eq!(release(&held).count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_signals_which_end_the_launcher_when_repeated_are_the_terminating_ones() {
+        assert_eq!(HOLDABLE[..ESCALATING], [libc::SIGINT, libc::SIGQUIT, libc::SIGHUP, libc::SIGTERM]);
+    }
 }

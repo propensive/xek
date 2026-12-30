@@ -333,8 +333,9 @@ and reading nothing. So the keys that generate signals stay the terminal's until
 application takes them:
 
 - Until `init` has been sent, the mode is guarded whatever the daemon. The launcher's
-  forwarding handlers are not yet installed, so SIGINT, SIGQUIT, SIGTERM and SIGHUP end it at
-  once, with the terminal's attributes restored first.
+  forwarding handlers are not yet installed, so SIGINT, SIGQUIT, SIGTERM and SIGHUP are held
+  for the invocation (*Signals*, *Before the session*), and a second of the same one ends the
+  launcher at once, with the terminal's attributes restored first.
 - Under a composition with the **`interrupts` layer**, it stays guarded after `init`, and the
   daemon sends `mode`, with no flag, when the application first reads its keyboard. Until
   then Ctrl-C is a `signal` document naming `INT`, with everything that follows from one
@@ -445,6 +446,20 @@ signal at a time, and does not send the next until it has the answer, or has giv
 | `TSTP` | The launcher has already told the daemon; see below | Likewise |
 | `CONT` | Likewise | Likewise |
 
+**Before the session.** There is no invocation to send a signal to until `init` has been
+sent, and until then the daemon may not even be running: a cold start takes seconds. A signal
+which arrives in that time — from the launcher's first look at the daemon's state onwards — is
+neither lost nor allowed its default action. `INT`, `QUIT`, `HUP`, `TERM`, `USR1` and `USR2`
+are held, at most one of each, and sent as `signal` documents, in that order, as soon as `init`
+has been; each then has the outcome in the table above, so an interrupt during a cold start
+reaches the application's own trap, and ends the launcher only if the invocation rejects it. A
+second `INT`, `QUIT`, `HUP` or `TERM` while the first of the same signal is still held is not
+held: the launcher restores the terminal and dies of it, so that a daemon which never starts,
+never takes the connection or never reads `init` can still be interrupted. `USR1` and `USR2`
+never end the launcher this way. `WINCH`, `TSTP` and `CONT` are not held, and take their
+default actions. An internal invocation holds nothing, having no handlers at all, and nor does
+a launcher still applying an upgrade to itself.
+
 **Stopping and continuing.** On `TSTP` the launcher forwards the signal, restores the
 terminal's saved attributes so the shell finds it as it left it, and then stops, by taking the
 signal's default action. On `CONT` it re-applies raw mode — only if it owned the terminal's
@@ -495,6 +510,10 @@ long it has to finish. A rejected or unanswered event ends the launcher with the
 status for a process ended by a control event, `STATUS_CONTROL_C_EXIT` (`0xC000013A`); an
 accepted close, logoff or shutdown drains the invocation's stderr and then ends with the same
 status, since the system is about to end the process regardless.
+
+Before the session, `CTRL_C` and `CTRL_BREAK` are held as the signals are on Unix: one of each,
+sent once `init` has been, and a second of the same event while the first is held ends the
+launcher. The other three are not held, the system's deadline being what it is.
 
 Windows has no `SIGWINCH` either, and a resize arrives as a console input record, which the
 launcher cannot read without taking keystrokes from stdin. It polls the console's window size
