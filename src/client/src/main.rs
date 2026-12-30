@@ -119,6 +119,13 @@ fn main() {
     // by replacing this file, which must not be abandoned halfway.
     if args.first().is_some_and(|arg| arg == COMPLETIONS_SENTINEL) { deadline::arm(); }
 
+    // From here until the session's handlers are installed, a signal is held for the
+    // invocation, not taken by the launcher: the daemon may be seconds from existing. Not
+    // before, since the update check may replace this process with the new executable, which
+    // would begin again holding nothing; and not for an internal invocation, which installs
+    // no handlers at all.
+    if !internal { signals::hold(); }
+
     let base_dir = state::base_dir(&name);
     if let Err(reason) = state::prepare_base_dir(&base_dir) {
         xek::clear();
@@ -210,11 +217,11 @@ fn main() {
 
     let saved_tty = if attached { tty::save_tty_state() } else { tty::TtyState::detached() };
     // Raw mode, but guarded: Ctrl-C is still a signal, and until the session's own handlers
-    // are installed it ends the launcher, with the terminal restored. So a daemon that never
-    // takes the connection, or never reads `init`, can be interrupted from the keyboard.
+    // are installed it is held for the invocation (`signals::hold`, above). A second one ends
+    // the launcher, with the terminal restored, so a daemon that never takes the connection,
+    // or never reads `init`, can be interrupted from the keyboard.
     if attached {
         tty::own(saved_tty);
-        signals::install_guard();
         tty::set_raw_mode();
     }
 

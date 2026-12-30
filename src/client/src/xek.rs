@@ -42,6 +42,9 @@ static MUTED: AtomicBool = AtomicBool::new(false);
 // arguments identify an internal invocation, before anything that might draw.
 pub fn mute() { MUTED.store(true, Ordering::Relaxed); }
 
+// Whether a line is showing, kept beside `LINE` where a signal handler can read it.
+static SHOWING: AtomicBool = AtomicBool::new(false);
+
 fn muted() -> bool { MUTED.load(Ordering::Relaxed) }
 
 // Whether a line may be drawn now: never once muted, and otherwise only to a terminal.
@@ -73,6 +76,7 @@ pub fn clear() {
     let mut line = LINE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if !line.shown { return; }
     line.shown = false;
+    SHOWING.store(false, Ordering::SeqCst);
     let mut out = io::stderr().lock();
     let _ = write!(out, "\r{CLEAR_EOL}{SHOW_CURSOR}");
     let _ = out.flush();
@@ -81,8 +85,8 @@ pub fn clear() {
 fn show(message: &str, spinner: bool) {
     if !drawable(io::stderr().is_terminal()) { return; }
     let mut line = LINE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if !line.shown { install_cursor_guard(); }
     line.shown = true;
+    SHOWING.store(true, Ordering::SeqCst);
     line.spinner = spinner;
     line.message.clear();
     line.message.push_str(message);
@@ -113,29 +117,16 @@ fn render(line: &Line, no_color: bool) -> String {
     text
 }
 
-// A terminating signal while the line is showing would otherwise leave the cursor hidden. The
-// launcher's own signal handling is installed only once it is connected, after the line has
-// been cleared, so until then a minimal handler restores the terminal and re-raises.
+// A launcher which dies of a signal while the line is showing would otherwise leave the
+// cursor hidden, so the handler which is about to end it (`signals::hold`) calls this first.
+// Only async-signal-safe calls: an atomic and a raw write, without the line's lock, which the
+// interrupted thread may hold.
 #[cfg(unix)]
-fn install_cursor_guard() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP, libc::SIGQUIT] {
-            crate::signals::install_handler(signal, restore_and_die);
-        }
-    });
-}
-
-#[cfg(unix)]
-extern "C" fn restore_and_die(signal: libc::c_int) {
-    // Only async-signal-safe calls here: a raw write, then the default action.
+pub fn restore_cursor() {
+    if !SHOWING.load(Ordering::SeqCst) { return; }
     const RESTORE: &[u8] = b"\r\x1b[K\x1b[?25h";
     unsafe { libc::write(2, RESTORE.as_ptr() as *const libc::c_void, RESTORE.len()); }
-    crate::signals::raise_default(signal);
 }
-
-#[cfg(not(unix))]
-fn install_cursor_guard() {}
 
 #[cfg(test)]
 mod tests {

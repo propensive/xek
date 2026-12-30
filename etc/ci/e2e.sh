@@ -100,8 +100,20 @@ started() {
   perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV or exit 127' "$@" \
     > "$TMP/out" 2> "$TMP/err" &
   BG=$!
-  # Handlers are installed once the launcher has connected; allow a warm daemon a moment.
+  # The trap the cases send their signals to exists once the invocation does; allow a warm
+  # daemon a moment.
   sleep 1
+}
+
+# As `started`, but with no daemon running and no pause: whatever is sent next arrives during
+# the cold start, before there is a session to carry it.
+started_cold() {
+  pkill -f 'ethereal.name=hello ' >/dev/null 2>&1 || true
+  while pgrep -f 'ethereal.name=hello ' >/dev/null 2>&1; do sleep 0.1; done
+  perl -e '$SIG{INT} = "DEFAULT"; $SIG{QUIT} = "DEFAULT"; exec @ARGV or exit 127' "$@" \
+    > "$TMP/out" 2> "$TMP/err" &
+  BG=$!
+  sleep 0.3
 }
 
 expect() {  # expect <description> <expected> <actual>
@@ -260,6 +272,18 @@ expect_status "a rejected INT reports 128+2" 130 "$status"
 BG=$!; sleep 1; kill -HUP "$BG"; status=0; wait "$BG" || status=$?
 expect "an ignored HUP is not forwarded" "(timeout)" "$(cat "$TMP/out")"
 expect_status "an ignored HUP does not kill the launcher" 0 "$status"
+
+# A signal which arrives while the daemon is still starting is held, and reaches the
+# application's trap once the invocation exists (#112); before, the launcher died of it.
+started_cold "$OUT" signal; kill -INT "$BG"; status=0; wait "$BG" || status=$?
+expect "an INT during a cold start is forwarded" "INT" "$(cat "$TMP/out")"
+expect_status "an INT during a cold start does not kill the launcher" 0 "$status"
+
+# The same signal a second time, still with no session, is not held: a daemon which never
+# starts must not make the launcher uninterruptible. The daemon it leaves starting is the one
+# the next case waits for.
+started_cold "$OUT" signal; kill -INT "$BG"; sleep 0.1; kill -INT "$BG"; status=0; wait "$BG" || status=$?
+expect_status "a second INT during a cold start reports 128+2" 130 "$status"
 
 # A background job under job control completes instead of stopping on SIGTTOU (#2). With
 # stdin on a terminal the job is in a background process group; elsewhere the case is the
